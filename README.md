@@ -19,8 +19,10 @@ Model Armor with the template to sanitize prompts and responses, see [Using the 
 1. **Enable APIs**: `modelarmor.googleapis.com` must be enabled in the project.
 2. **Permissions**: the identity running Terraform requires `roles/modelarmor.admin`.
 
-> **Note on enforcement**: start with `INSPECT_ONLY` and keep `log_sanitize_operations` enabled. Review what
-> is detected in Cloud Logging, tune the confidence levels, and then switch to `INSPECT_AND_BLOCK`.
+> **Note on enforcement**: with `INSPECT_ONLY` the sanitize API returns only `invocationResult: SUCCESS`,
+> without `filterMatchState` or filter results. Matches are only visible in Cloud Logging
+> (`log_sanitize_operations`), so your application cannot act on them. Use `INSPECT_AND_BLOCK` when your
+> application calls the sanitize API and needs the verdict in the response.
 
 ## Documentation
 
@@ -132,7 +134,7 @@ contains `filterMatchState`: `MATCH_FOUND` when a filter matched, otherwise `NO_
 | `template_id` | ID of the template. Letters, numbers, underscores and hyphens, max 63 characters. | `string` | n/a | yes |
 | `location` | Location of the template, for example `eu`, `us` or `europe-west4`. | `string` | `"eu"` | no |
 | `labels` | Labels to set on the template. | `map(string)` | `{}` | no |
-| `enforcement_type` | `INSPECT_ONLY` reports violations, `INSPECT_AND_BLOCK` also blocks them. | `string` | `"INSPECT_ONLY"` | no |
+| `enforcement_type` | `INSPECT_ONLY` only logs matches in Cloud Logging, `INSPECT_AND_BLOCK` also returns the verdict in the sanitize API response. | `string` | `"INSPECT_ONLY"` | no |
 | `rai_filters` | Responsible AI filters, map of filter type to confidence level. | `map(string)` | all four at `"MEDIUM_AND_ABOVE"` | no |
 | `pi_and_jailbreak_filter` | Prompt injection and jailbreak filter, `{ enabled, confidence_level }`. | `object` | enabled at `"MEDIUM_AND_ABOVE"` | no |
 | `malicious_uri_filter_enabled` | Whether to detect malicious URLs (first 256 URLs only). | `bool` | `true` | no |

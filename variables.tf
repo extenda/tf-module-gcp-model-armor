@@ -26,7 +26,7 @@ variable "labels" {
 }
 
 variable "enforcement_type" {
-  description = "INSPECT_ONLY reports violations, INSPECT_AND_BLOCK also blocks them."
+  description = "INSPECT_ONLY only logs matches in Cloud Logging, INSPECT_AND_BLOCK also returns the verdict in the sanitize API response."
   type        = string
   default     = "INSPECT_ONLY"
 
