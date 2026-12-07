@@ -14,6 +14,10 @@ responses that come back:
 The template does nothing on its own. Your application (or a supported integration such as Vertex AI) calls
 Model Armor with the template to sanitize prompts and responses, see [Using the template](#using-the-template).
 
+The [`modules/floor-setting`](#floor-setting) submodule configures the Model Armor floor setting: the minimum
+for all templates in a project, folder or organization, and optional automatic screening of Vertex AI (Gemini)
+calls.
+
 ### PreDeploy
 
 1. **Enable APIs**: `modelarmor.googleapis.com` must be enabled in the project.
@@ -29,6 +33,8 @@ Model Armor with the template to sanitize prompts and responses, see [Using the 
 - [Model Armor overview](https://cloud.google.com/model-armor/docs/overview)
 - [Create and manage templates](https://cloud.google.com/model-armor/docs/manage-templates)
 - [Terraform resource `google_model_armor_template`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/model_armor_template)
+- [Configure floor settings](https://cloud.google.com/model-armor/docs/configure-floor-settings)
+- [Terraform resource `google_model_armor_floorsetting`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/model_armor_floorsetting)
 
 ## Cost
 
@@ -50,7 +56,7 @@ The `terragrunt.hcl` reads the filter settings from `filters.yaml`:
 
 ```hcl
 terraform {
-  source = "git::https://github.com/extenda/tf-module-gcp-model-armor?ref=v1.0.0"
+  source = "git::https://github.com/extenda/tf-module-gcp-model-armor?ref=v1.1.0"
 }
 
 include {
@@ -153,6 +159,112 @@ contains `filterMatchState`: `MATCH_FOUND` when a filter matched, otherwise `NO_
 
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
 
+## Floor setting
+
+Every project, folder and organization has exactly one Model Armor floor setting (location `global`). It sets
+the minimum for all templates below it, and on a project it can also screen all Vertex AI (Gemini) calls
+automatically, without any change in your application.
+
+The GCP default, when nothing is configured:
+
+- Templates are not checked against a minimum, any filter level is allowed.
+- No filters are required, except CSAM which is always enabled at `HIGH`.
+- Vertex AI (Gemini) calls are not screened automatically.
+
+A floor setting on a folder or organization applies to everything below it. A lower level can be stricter,
+never weaker.
+
+> **Note on existing templates**: templates are only checked when they are created or changed. A template
+> that is weaker than a new floor setting keeps working, but its next change is rejected until it meets the
+> floor setting.
+
+> **Note on destroy**: a floor setting always exists in GCP and cannot be deleted. Set
+> `enforce_template_conformance = false` and `vertex_ai.mode = "disabled"` to switch it off before removing it
+> from Terraform.
+
+### Usage
+
+```text
+model-armor/
+  floor-setting/
+    floor-setting.yaml   # floor setting values
+    terragrunt.hcl
+  my-template/
+```
+
+```hcl
+terraform {
+  source = "git::https://github.com/extenda/tf-module-gcp-model-armor//modules/floor-setting?ref=v1.1.0"
+}
+
+include {
+  path = find_in_parent_folders("root.hcl")
+}
+
+locals {
+  project_vars  = read_terragrunt_config(find_in_parent_folders("project.hcl"))
+  floor_setting = yamldecode(file("${get_terragrunt_dir()}/floor-setting.yaml"))
+}
+
+inputs = merge(
+  {
+    parent = "projects/${local.project_vars.locals.project_id}"
+  },
+  local.floor_setting,
+)
+```
+
+### floor-setting.yaml format
+
+All keys are optional, leave a key out to use the default.
+
+```yaml
+enforce_template_conformance: true         # reject templates weaker than this floor setting
+
+rai_filters:                               # leave a filter type out to not require it
+  HATE_SPEECH: MEDIUM_AND_ABOVE            # LOW_AND_ABOVE, MEDIUM_AND_ABOVE or HIGH
+  HARASSMENT: MEDIUM_AND_ABOVE
+  SEXUALLY_EXPLICIT: MEDIUM_AND_ABOVE
+  DANGEROUS: MEDIUM_AND_ABOVE
+
+pi_and_jailbreak_filter:
+  enabled: true
+  confidence_level: MEDIUM_AND_ABOVE
+
+malicious_uri_filter_enabled: true
+
+sdp_filter:                                # not checked for template conformance
+  enabled: true
+
+vertex_ai:                                 # project floor setting only
+  mode: disabled                           # disabled, inspect_only or inspect_and_block
+  cloud_logging: true
+
+multi_language_detection: false
+```
+
+> **Note on cost**: with `vertex_ai.mode` set to `inspect_only` or `inspect_and_block`, every Gemini call in
+> the project is screened and billed by Model Armor.
+
+### Inputs
+
+| Name | Description | Type | Default | Required |
+|------|-------------|------|---------|:--------:|
+| `parent` | `projects/<id>`, `folders/<id>` or `organizations/<id>`. | `string` | n/a | yes |
+| `enforce_template_conformance` | Whether to reject templates that are weaker than this floor setting. | `bool` | `true` | no |
+| `rai_filters` | Minimum Responsible AI filters, map of filter type to confidence level. | `map(string)` | all four at `"MEDIUM_AND_ABOVE"` | no |
+| `pi_and_jailbreak_filter` | Minimum prompt injection and jailbreak filter, `{ enabled, confidence_level }`. | `object` | enabled at `"MEDIUM_AND_ABOVE"` | no |
+| `malicious_uri_filter_enabled` | Whether the malicious URL filter is required. | `bool` | `true` | no |
+| `sdp_filter` | Sensitive Data Protection filter, `{ enabled, inspect_template, deidentify_template }`. Only used for Vertex AI screening. | `object` | enabled, basic detection | no |
+| `vertex_ai` | Automatic screening of Vertex AI (Gemini) calls, `{ mode, cloud_logging }`. Project parent only. | `object` | `mode = "disabled"` | no |
+| `multi_language_detection` | Whether to detect the language before filtering, improves non-English results. | `bool` | `false` | no |
+
+### Outputs
+
+| Name | Description |
+|------|-------------|
+| `id` | Full resource name: `<parent>/locations/global/floorSetting`. |
+
 ## Requirements
 
 These sections describe requirements for using this module.
@@ -168,6 +280,7 @@ A service account with the following roles must be used to provision
 the resources of this module:
 
 - `roles/modelarmor.admin` on the project
+- `roles/modelarmor.floorSettingsAdmin` on the project, folder or organization, for `modules/floor-setting`
 
 ### APIs
 
