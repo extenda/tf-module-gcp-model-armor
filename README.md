@@ -178,9 +178,33 @@ never weaker.
 > that is weaker than a new floor setting keeps working, but its next change is rejected until it meets the
 > floor setting.
 
-> **Note on destroy**: a floor setting always exists in GCP and cannot be deleted. Set
-> `enforce_template_conformance = false` and `vertex_ai.mode = "disabled"` to switch it off before removing it
-> from Terraform.
+> **Note on destroy**: a floor setting always exists in GCP and cannot be deleted. `terraform destroy` only
+> removes it from the Terraform state, the floor setting stays enabled in GCP, including the automatic Vertex AI
+> screening that is billed per token. Deleting templates, even the last one, does not change the floor setting
+> either.
+
+### Removing the floor setting
+
+Switch the floor setting off before removing it from Terraform:
+
+1. Change these values in `floor-setting.yaml`:
+
+   ```yaml
+   enforce_template_conformance: false
+   vertex_ai:
+     mode: disabled
+   ```
+
+2. Run `terragrunt apply`, and check in the console (Security > Model Armor > Floor settings) that enforcement
+   and Agent Platform are no longer enabled.
+3. Run `terragrunt destroy` and delete the `floor-setting` directory.
+
+To remove Model Armor from a project completely, remove the floor setting first, then destroy the templates.
+
+If the floor setting was already destroyed while it was enabled, the Terraform state no longer has it. Set the
+values from step 1 and run `terragrunt apply`, the plan shows the floor setting as created, which updates the
+existing floor setting in GCP. Then continue with step 3. You can also switch it off in the console with
+*Configure floor settings*.
 
 ### Usage
 
